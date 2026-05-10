@@ -1,6 +1,9 @@
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from app.database import init_db, SessionLocal
 from app.seed import seed_data
@@ -18,6 +21,7 @@ from app.routers import (
 )
 
 app = FastAPI(title="智慧景区管理系统", version="1.0.0", docs_url="/docs", redoc_url="/redoc")
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 app.add_middleware(
     CORSMiddleware,
@@ -73,3 +77,26 @@ def startup():
 @app.get("/api/health")
 def health():
     return {"code": 200, "message": "ok", "data": None}
+
+
+if FRONTEND_DIST.exists():
+    assets_dir = FRONTEND_DIST / "assets"
+    images_dir = FRONTEND_DIST / "images"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+    if images_dir.exists():
+        app.mount("/images", StaticFiles(directory=images_dir), name="images")
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_frontend(full_path: str):
+    if full_path.startswith("api/"):
+        return JSONResponse(status_code=404, content={"code": 404, "message": "接口不存在", "data": None})
+    if FRONTEND_DIST.exists():
+        target = FRONTEND_DIST / full_path
+        if target.is_file():
+            return FileResponse(target)
+        index_file = FRONTEND_DIST / "index.html"
+        if index_file.exists():
+            return FileResponse(index_file)
+    return JSONResponse(status_code=404, content={"code": 404, "message": "页面不存在", "data": None})
